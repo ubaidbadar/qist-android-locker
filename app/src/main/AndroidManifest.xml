@@ -35,7 +35,9 @@
             android:permission="pk.qist.device.permission.CUSTOMER_AUTH"
             android:excludeFromRecents="true"
             android:lockTaskMode="if_whitelisted"
-            android:label="Qist sign-in" />
+            android:label="Qist sign-in"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Qist.Signin" />
 
         <!-- FCM sends only wake-up signals; authenticated commands still come from our API. -->
         <service

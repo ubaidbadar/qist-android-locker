@@ -1,14 +1,17 @@
 package pk.qist.device.auth
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.admin.DevicePolicyManager
+import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
 import androidx.datastore.core.DataStore
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -20,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -34,13 +38,15 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import pk.qist.device.R
 import pk.qist.device.data.DeviceState
 import pk.qist.device.data.Enrolment
+import pk.qist.device.data.LockState
 
 internal data class SigninRequest(
     val requestId: String,
     val kind: String,
     val challenge: String,
     val nonceHash: String,
-    val expiresAt: String
+    val expiresAt: String,
+    val choices: List<String> = emptyList()
 ) {
     fun payload(deviceId: String, decision: String, number: String) = listOf(
         "qist-customer-signin-v1", kind, requestId, deviceId, challenge, nonceHash, expiresAt, decision, number
@@ -67,7 +73,8 @@ internal class CustomerSignin(
     suspend fun refresh() = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
-                val enrolled = store.data.first().enrolment as? Enrolment.Enrolled
+                val state = store.data.first()
+                val enrolled = state.enrolment as? Enrolment.Enrolled
                 if (enrolled == null) {
                     mutable.value = emptyList()
                     mutableError.value = "This phone is no longer enrolled for sign-in."
@@ -77,13 +84,16 @@ internal class CustomerSignin(
                 register(enrolled)
                 val body = api(enrolled, "pending")
                 val pending = body.getValue("requests").jsonArray.map { parse(it.jsonObject) }
-                val changed = pending.map { it.requestId } != mutable.value.map { it.requestId }
+                val previous = mutable.value.map { it.requestId }
+                val changed = pending.map { it.requestId } != previous
+                val newMatch = pending.any { it.kind == "match" && it.requestId !in previous }
                 mutable.value = pending
                 mutableError.value = null
                 if (pending.isEmpty()) {
                     notifications().cancel(NOTIFICATION_ID)
                 } else if (changed) {
                     notifyPending()
+                    if (newMatch && state.lockState == LockState.UNLOCKED) openReviewIfAllowed()
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -116,7 +126,8 @@ internal class CustomerSignin(
     }
 
     suspend fun decide(request: SigninRequest, approve: Boolean, number: String) = withContext(Dispatchers.IO) {
-        require(request.kind == "remote")
+        require(request.kind == "remote" || request.kind == "match" || (!approve && request.kind == "otp"))
+        if (approve && request.kind == "match") require(number in request.choices)
         requireUnlocked()
         val enrolled = enrolled()
         approve(enrolled, request, if (approve) "approve" else "deny", if (approve) number else "")
@@ -185,7 +196,10 @@ internal class CustomerSignin(
     }
 
     private fun api(enrolled: Enrolment.Enrolled, path: String, body: JsonObject? = null): JsonObject {
-        val request = Request.Builder().url(baseUrl.newBuilder().addPathSegments("device/customer-auth/$path").build())
+        val url = baseUrl.newBuilder().addPathSegments("device/customer-auth/$path").apply {
+            if (path == "pending") addQueryParameter("match", "1")
+        }.build()
+        val request = Request.Builder().url(url)
             .header("Authorization", "Bearer ${enrolled.credential}")
         if (body != null) request.post(body.toString().toRequestBody("application/json".toMediaType()))
         client.newCall(request.build()).execute().use { response ->
@@ -209,13 +223,34 @@ internal class CustomerSignin(
         text(body, "kind"),
         text(body, "challenge"),
         text(body, "nonceHash"),
-        text(body, "expiresAt")
+        text(body, "expiresAt"),
+        if (text(body, "kind") == "match") parseMatchChoices(body["choices"]) else emptyList()
     )
 
     private fun text(body: JsonObject, name: String) = (body[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
         ?.takeIf { it.isNotBlank() } ?: throw IOException("Invalid sign-in response.")
 
     private fun notifications() = context.getSystemService(NotificationManager::class.java)
+
+    /** Best effort only. Never wake a sleeping/locked phone or interrupt a payment kiosk. */
+    private suspend fun openReviewIfAllowed() = withContext(Dispatchers.Main.immediate) {
+        val policy = context.getSystemService(DevicePolicyManager::class.java)
+        val keyguard = context.getSystemService(KeyguardManager::class.java)
+        val power = context.getSystemService(PowerManager::class.java)
+        val activities = context.getSystemService(ActivityManager::class.java)
+        if (!policy.isDeviceOwnerApp(context.packageName) || !power.isInteractive || keyguard.isDeviceLocked ||
+            activities.lockTaskModeState != ActivityManager.LOCK_TASK_MODE_NONE
+        ) {
+            return@withContext
+        }
+        try {
+            context.startActivity(SigninActivity.reviewIntent(context))
+        } catch (_: SecurityException) {
+            // Notification remains the fallback on devices that restrict background launches.
+        } catch (_: ActivityNotFoundException) {
+            // An update in progress can temporarily make the Activity unavailable.
+        }
+    }
 
     private fun notifyPending() {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -232,7 +267,7 @@ internal class CustomerSignin(
                 NotificationChannel(CHANNEL, "Qist sign-in requests", NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
-        val intent = Intent(context, SigninActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = SigninActivity.reviewIntent(context)
         val pending = PendingIntent.getActivity(
             context,
             0,
@@ -256,4 +291,16 @@ internal class CustomerSignin(
         const val CHANNEL = "qist-customer-signin"
         const val NOTIFICATION_ID = 725
     }
+}
+
+/** The server sends exactly three distinct three-digit options, never a marked answer. */
+internal fun parseMatchChoices(value: kotlinx.serialization.json.JsonElement?): List<String> {
+    val choices = (value as? JsonArray)?.map {
+        (it as? JsonPrimitive)?.takeIf { item -> item.isString }?.content
+            ?: throw IOException("Invalid sign-in choices.")
+    } ?: throw IOException("Invalid sign-in choices.")
+    if (choices.size != 3 || choices.toSet().size != 3 || choices.any { !it.matches(Regex("[0-9]{3}")) }) {
+        throw IOException("Invalid sign-in choices.")
+    }
+    return choices
 }
