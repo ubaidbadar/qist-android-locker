@@ -7,8 +7,26 @@ import org.junit.Test
 import pk.qist.device.data.DeviceState
 import pk.qist.device.data.LockScreen
 import pk.qist.device.data.LockState
+import pk.qist.device.data.RetailerPaymentMethod
 
 class LockScreenFormatterTest {
+    @Test
+    fun `only enabled distinct bank details with an account number are shown`() {
+        val bank = RetailerPaymentMethod(kind = "bank", accountNumber = "00123", bankName = "Bank A")
+        val anotherBank = bank.copy(bankName = "Bank B")
+        val methods = listOf(
+            bank,
+            bank,
+            bank.copy(enabled = false),
+            bank.copy(kind = "cash"),
+            bank.copy(accountNumber = ""),
+            anotherBank
+        )
+
+        val screen = LockScreenFormatter.format(LockScreen(paymentMethods = methods))
+        assertEquals(listOf(bank, anotherBank), screen.paymentMethods)
+    }
+
     @Test
     fun `rupees group thousands and drop zero paisa`() {
         assertEquals("Rs 0", LockScreenFormatter.rupees(0))

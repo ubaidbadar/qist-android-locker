@@ -25,12 +25,9 @@ class Enroller(
      */
     suspend fun accept(enrolToken: String) {
         val state = store.updateData { current ->
-            if (current.enrolment is Enrolment.Enrolled) {
-                current
-            } else {
-                current.copy(
-                    enrolment = Enrolment.Pending(enrolToken)
-                )
+            when (current.enrolment) {
+                Enrolment.NotProvisioned, Enrolment.Rejected -> current.copy(enrolment = Enrolment.Pending(enrolToken))
+                else -> current
             }
         }
         if (state.enrolment is Enrolment.Pending) scheduler.enrol()
@@ -38,8 +35,9 @@ class Enroller(
 
     /** Redeems the waiting token, if any. Protections go on only after the server has accepted the phone. */
     suspend fun enrol(): EnrolOutcome {
-        val pending = store.data.first().enrolment as? Enrolment.Pending ?: return EnrolOutcome.NothingToDo
-        val pushToken = store.data.first().pushToken.takeIf { it.isNotBlank() }
+        val state = store.data.first()
+        val pending = state.enrolment as? Enrolment.Pending ?: return EnrolOutcome.NothingToDo
+        val pushToken = state.pushToken.takeIf { it.isNotBlank() }
         val request =
             EnrollRequest(pending.enrolToken, appInfo.appVersion, appInfo.androidVersion, pushToken = pushToken)
         return when (val result = api.enroll(request)) {

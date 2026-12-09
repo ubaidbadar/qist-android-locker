@@ -21,6 +21,16 @@ class EnrollerTest {
     private fun enroller(store: InMemoryStore) = Enroller(api, store, policy, scheduler, AppInfo("1.0", "14"))
 
     @Test
+    fun `late provisioning callbacks preserve an in-progress or completed release`() = runTest {
+        for (state in listOf(Enrolment.Releasing("d1", "d1.secret", "c1"), Enrolment.Released)) {
+            val store = InMemoryStore(DeviceState(enrolment = state))
+            enroller(store).accept("late-token")
+            assertEquals(state, store.value.enrolment)
+        }
+        assertEquals(emptyList<String>(), scheduler.requests)
+    }
+
+    @Test
     fun `accepting a QR token stores it and queues enrolment`() = runTest {
         val store = InMemoryStore()
 

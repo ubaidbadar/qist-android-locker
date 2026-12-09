@@ -40,15 +40,12 @@ class CheckIn(
             is Enrolment.Releasing -> return confirmRelease(enrolment)
             else -> return CheckInOutcome.NotEnrolled
         }
-        val request =
-            CheckInRequest(
-                appInfo.appVersion,
-                state.lockState,
-                state.pushToken.takeIf {
-                    it.isNotBlank()
-                },
-                policy.factoryResetAllowed()
-            )
+        val request = CheckInRequest(
+            appVersion = appInfo.appVersion,
+            lockState = state.lockState,
+            pushToken = state.pushToken.takeIf { it.isNotBlank() },
+            factoryResetAllowed = policy.factoryResetAllowed()
+        )
         when (val result = api.checkIn(enrolled.credential, request)) {
             is ApiResult.Success -> apply(enrolled.credential, state, result.value)
             ApiResult.Unauthorized -> standDown()
@@ -71,8 +68,8 @@ class CheckIn(
             reconcile(before.lockState, response.lockState)
             return CheckInOutcome.Done
         }
-        for (command in response.commands.map { it.toCommand() }) {
-            val outcome = carryOut(credential, command)
+        for (command in response.commands) {
+            val outcome = carryOut(credential, command.toCommand())
             if (outcome != CheckInOutcome.Done) return outcome
         }
         return CheckInOutcome.Done

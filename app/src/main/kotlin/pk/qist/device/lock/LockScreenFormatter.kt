@@ -16,7 +16,9 @@ object LockScreenFormatter {
 
     fun format(screen: LockScreen, now: Date = Date()) = LockScreenUi(
         retailerName = screen.retailerName.ifBlank { null },
-        paymentMethods = screen.paymentMethods.filter { it.enabled && it.kind == "bank" && it.accountNumber.isNotBlank() },
+        paymentMethods = screen.paymentMethods
+            .filter { it.enabled && it.kind == "bank" && it.accountNumber.isNotBlank() }
+            .distinct(),
         message = screen.message.ifBlank { FALLBACK_MESSAGE },
         amountDue = screen.amountDue.takeIf { it > 0 }?.let(::rupees),
         nextDueDate = screen.nextDueDate?.let(::date),

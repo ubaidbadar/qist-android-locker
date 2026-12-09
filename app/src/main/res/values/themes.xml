@@ -6,10 +6,4 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <!-- The manual companion paints its own navy surface; review-only sheets can reveal the previous app. -->
-    <style name="Theme.Qist.Signin" parent="Theme.Qist">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:backgroundDimEnabled">false</item>
-    </style>
 </resources>
