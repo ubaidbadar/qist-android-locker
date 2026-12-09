@@ -59,7 +59,9 @@ class LockerUpdater(
                     remote = source.probe(url, remembered?.checkedETag)
                     if (remote == null) {
                         store.updateData {
-                            if (it.enrolment != before.enrolment) it else {
+                            if (it.enrolment != before.enrolment) {
+                                it
+                            } else {
                                 it.copy(lockerUpdate = it.lockerUpdate.copy(checkedAtMillis = now))
                             }
                         }
