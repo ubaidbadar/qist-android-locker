@@ -76,7 +76,11 @@ internal fun LockerCodeCard(code: String, expiresAt: String, onHide: () -> Unit)
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text("Your sign-in code", color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Your sign-in code",
+                color = MaterialTheme.colorScheme.onBackground,
+                style = MaterialTheme.typography.headlineSmall
+            )
             Text("Type it into Qist Customer to sign in.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val columns = if (maxWidth < 260.dp || LocalDensity.current.fontScale > 1.6f) 3 else 6
@@ -86,10 +90,17 @@ internal fun LockerCodeCard(code: String, expiresAt: String, onHide: () -> Unit)
                             digits.forEach { digit ->
                                 Box(
                                     Modifier.weight(1f).heightIn(min = 62.dp)
-                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant,
+                                            RoundedCornerShape(14.dp)
+                                        )
                                         .background(
                                             Brush.verticalGradient(
-                                                listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.background)
+                                                listOf(
+                                                    MaterialTheme.colorScheme.surface,
+                                                    MaterialTheme.colorScheme.background
+                                                )
                                             ),
                                             RoundedCornerShape(14.dp)
                                         )

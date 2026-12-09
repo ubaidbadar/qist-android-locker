@@ -142,12 +142,20 @@ class SigninActivity : ComponentActivity() {
                                 unavailable?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
                                 if (requests.isEmpty() && unavailable == null) {
                                     Text(
-                                        if (refreshing) "Checking for sign-in requests…" else "No pending sign-in requests."
+                                        if (refreshing) {
+                                            "Checking for sign-in requests…"
+                                        } else {
+                                            "No pending sign-in requests."
+                                        }
                                     )
                                 }
                                 requests.forEach { request ->
                                     OutlinedButton(
-                                        onClick = { selected = request; message = null; outcome = null },
+                                        onClick = {
+                                            selected = request
+                                            message = null
+                                            outcome = null
+                                        },
                                         enabled = !busy && unavailable == null,
                                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                                         border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
@@ -195,7 +203,9 @@ class SigninActivity : ComponentActivity() {
                         onShowCode = { callback -> request?.let { showCode(it, callback) } },
                         onRetry = { refresh() },
                         onClose = {
-                            if (reviewOnly) finish() else {
+                            if (reviewOnly) {
+                                finish()
+                            } else {
                                 selected = null
                                 outcome = null
                                 message = null
@@ -307,6 +317,7 @@ private fun ReviewSheet(
     )
     val scope = rememberCoroutineScope()
     val close by rememberUpdatedState(onClose)
+    val retry by rememberUpdatedState(onRetry)
     var matching by remember(request?.requestId) { mutableStateOf(false) }
     var number by remember(request?.requestId) { mutableStateOf("") }
     var code by remember(request?.requestId) { mutableStateOf<String?>(null) }
@@ -314,7 +325,7 @@ private fun ReviewSheet(
         if (request != null) {
             delay((signinExpiry(request.expiresAt) - System.currentTimeMillis()).coerceIn(0, 180_000))
             code = null
-            onRetry()
+            retry()
         }
     }
     LaunchedEffect(outcome) {
@@ -350,7 +361,9 @@ private fun ReviewSheet(
                         "outcome" -> {
                             ReviewHeading(outcome.orEmpty(), "You can return to what you were doing.")
                         }
+
                         "loading" -> ReviewHeading("Checking request", "Please wait while Qist verifies this request.")
+
                         "unavailable" -> {
                             ReviewHeading(
                                 "Request unavailable",
@@ -364,6 +377,7 @@ private fun ReviewSheet(
                                 Text("Try again")
                             }
                         }
+
                         "matching" -> {
                             ReviewHeading("Match the number", "Select the number displayed on your other phone.")
                             if (request?.kind == "match") {
@@ -404,11 +418,13 @@ private fun ReviewSheet(
                                 )
                                 Button(
                                     onClick = { onDecide(true, number) },
-                                    enabled = !busy && available && unavailable == null && number.matches(Regex("[0-9]{3}")),
+                                    enabled = !busy && available && unavailable == null &&
+                                        number.matches(Regex("[0-9]{3}")),
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                                 ) { Text("Approve sign-in") }
                             }
                         }
+
                         else -> {
                             ReviewHeading(
                                 "Are you signing in?",
@@ -451,12 +467,7 @@ private fun ReviewSheet(
 }
 
 @Composable
-private fun MatchChoice(
-    choice: String,
-    enabled: Boolean,
-    onSelect: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+private fun MatchChoice(choice: String, enabled: Boolean, onSelect: () -> Unit, modifier: Modifier = Modifier) {
     OutlinedButton(
         onClick = onSelect,
         modifier = modifier.heightIn(min = 56.dp),
@@ -473,17 +484,19 @@ private fun MatchChoice(
 
 @Composable
 private fun ReviewHeading(title: String, message: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.headlineSmall,
-        fontWeight = FontWeight.Bold,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth()
-    )
-    Text(
-        message,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth()
-    )
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            message,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
