@@ -93,7 +93,7 @@ internal class CustomerSignin(
                     notifications().cancel(NOTIFICATION_ID)
                 } else if (changed) {
                     notifyPending()
-                    if (newMatch && state.lockState == LockState.UNLOCKED) openReviewIfAllowed()
+                    if (newMatch && store.data.first().lockState == LockState.UNLOCKED) openReviewIfAllowed()
                 }
             } catch (error: CancellationException) {
                 throw error

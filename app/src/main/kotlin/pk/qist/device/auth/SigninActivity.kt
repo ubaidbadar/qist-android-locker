@@ -16,6 +16,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -42,10 +44,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -101,9 +106,16 @@ class SigninActivity : ComponentActivity() {
                                 Modifier.widthIn(max = 480.dp).fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(24.dp)
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Image(painterResource(R.drawable.qist_badge), null, Modifier.size(32.dp))
-                                    Text("Qist", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "Qist",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                                 Column(
                                     Modifier.fillMaxWidth(),
@@ -112,7 +124,11 @@ class SigninActivity : ComponentActivity() {
                                 ) {
                                     Image(painterResource(R.drawable.qist_badge), null, Modifier.size(104.dp))
                                     Text(
-                                        if (deviceState.enrolment is Enrolment.Enrolled) "Qist Lock is active" else "Qist Lock",
+                                        if (deviceState.enrolment is Enrolment.Enrolled) {
+                                            "Qist Lock is active"
+                                        } else {
+                                            "Qist Lock"
+                                        },
                                         style = MaterialTheme.typography.headlineMedium,
                                         fontWeight = FontWeight.Bold,
                                         textAlign = TextAlign.Center
@@ -125,7 +141,9 @@ class SigninActivity : ComponentActivity() {
                                 }
                                 unavailable?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
                                 if (requests.isEmpty() && unavailable == null) {
-                                    Text(if (refreshing) "Checking for sign-in requests…" else "No pending sign-in requests.")
+                                    Text(
+                                        if (refreshing) "Checking for sign-in requests…" else "No pending sign-in requests."
+                                    )
                                 }
                                 requests.forEach { request ->
                                     OutlinedButton(
@@ -136,7 +154,8 @@ class SigninActivity : ComponentActivity() {
                                     ) { Text("Review sign-in request", color = MaterialTheme.colorScheme.onBackground) }
                                 }
                                 if (Build.VERSION.SDK_INT >= 33 &&
-                                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                                    PackageManager.PERMISSION_GRANTED
                                 ) {
                                     OutlinedButton(
                                         onClick = { permission.launch(Manifest.permission.POST_NOTIFICATIONS) },
@@ -144,11 +163,18 @@ class SigninActivity : ComponentActivity() {
                                     ) { Text("Allow sign-in notifications") }
                                 }
                                 if (unavailable != null) {
-                                    Button(onClick = { refresh() }, enabled = !refreshing, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                    Button(
+                                        onClick = { refresh() },
+                                        enabled = !refreshing,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                    ) {
                                         Text("Try again")
                                     }
                                 }
-                                OutlinedButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                OutlinedButton(
+                                    onClick = { finish() },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                ) {
                                     Text("Close", color = MaterialTheme.colorScheme.onBackground)
                                 }
                             }
@@ -274,7 +300,13 @@ private fun ReviewSheet(
     onRetry: () -> Unit,
     onClose: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val blocking by rememberUpdatedState(busy)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || !blocking }
+    )
+    val scope = rememberCoroutineScope()
+    val close by rememberUpdatedState(onClose)
     var matching by remember(request?.requestId) { mutableStateOf(false) }
     var number by remember(request?.requestId) { mutableStateOf("") }
     var code by remember(request?.requestId) { mutableStateOf<String?>(null) }
@@ -289,7 +321,7 @@ private fun ReviewSheet(
         if (outcome != null) {
             delay(1200)
             sheetState.hide()
-            onClose()
+            close()
         }
     }
     ModalBottomSheet(
@@ -320,22 +352,43 @@ private fun ReviewSheet(
                         }
                         "loading" -> ReviewHeading("Checking request", "Please wait while Qist verifies this request.")
                         "unavailable" -> {
-                            ReviewHeading("Request unavailable", unavailable ?: message ?: "This request has expired or was resolved.")
-                            Button(onClick = onRetry, enabled = !refreshing && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                            ReviewHeading(
+                                "Request unavailable",
+                                unavailable ?: message ?: "This request has expired or was resolved."
+                            )
+                            Button(
+                                onClick = onRetry,
+                                enabled = !refreshing && !busy,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            ) {
                                 Text("Try again")
                             }
                         }
                         "matching" -> {
                             ReviewHeading("Match the number", "Select the number displayed on your other phone.")
                             if (request?.kind == "match") {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    request.choices.forEach { choice ->
-                                        OutlinedButton(
-                                            onClick = { onDecide(true, choice) },
-                                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                                            enabled = !busy
-                                        ) {
-                                            Text(choice, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
+                                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                    if (maxWidth >= 260.dp && LocalDensity.current.fontScale <= 1.5f) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            request.choices.forEach { choice ->
+                                                MatchChoice(
+                                                    choice,
+                                                    enabled = !busy && available && unavailable == null,
+                                                    onSelect = { onDecide(true, choice) },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            request.choices.forEach { choice ->
+                                                MatchChoice(
+                                                    choice,
+                                                    enabled = !busy && available && unavailable == null,
+                                                    onSelect = { onDecide(true, choice) },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -351,7 +404,7 @@ private fun ReviewSheet(
                                 )
                                 Button(
                                     onClick = { onDecide(true, number) },
-                                    enabled = !busy && number.matches(Regex("[0-9]{3}")),
+                                    enabled = !busy && available && unavailable == null && number.matches(Regex("[0-9]{3}")),
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                                 ) { Text("Approve sign-in") }
                             }
@@ -359,11 +412,12 @@ private fun ReviewSheet(
                         else -> {
                             ReviewHeading(
                                 "Are you signing in?",
-                                "Only continue if you started this sign-in on another phone. Never approve a request from a caller."
+                                "Only continue if you started this sign-in on another phone. " +
+                                    "Never approve a request from a caller."
                             )
                             Button(
                                 onClick = { if (request?.kind == "otp") onShowCode { code = it } else matching = true },
-                                enabled = !busy,
+                                enabled = !busy && available && unavailable == null,
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                             ) { Text(if (request?.kind == "otp") "Show sign-in code" else "Approve request") }
                         }
@@ -376,18 +430,44 @@ private fun ReviewSheet(
             if (stage == "review" || stage == "matching") {
                 OutlinedButton(
                     onClick = { onDecide(false, "") },
-                    enabled = !busy,
+                    enabled = !busy && available && unavailable == null,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
                 ) { Text("Reject request", color = MaterialTheme.colorScheme.onBackground) }
                 message?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
             }
             OutlinedButton(
-                onClick = onClose,
+                onClick = {
+                    scope.launch {
+                        sheetState.hide()
+                        close()
+                    }
+                },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
             ) { Text("Close", color = MaterialTheme.colorScheme.onBackground) }
         }
+    }
+}
+
+@Composable
+private fun MatchChoice(
+    choice: String,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedButton(
+        onClick = onSelect,
+        modifier = modifier.heightIn(min = 56.dp),
+        enabled = enabled,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Text(
+            choice,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground
+        )
     }
 }
 

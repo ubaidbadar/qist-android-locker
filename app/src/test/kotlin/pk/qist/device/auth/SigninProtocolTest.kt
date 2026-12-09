@@ -10,15 +10,20 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SigninProtocolTest {
     @Test
     fun `match choices require three distinct three-digit strings`() {
         assertEquals(listOf("001", "123", "999"), parseMatchChoices(Json.parseToJsonElement("""["001","123","999"]""")))
-        listOf("""["123","123","456"]""", """["1","123","456"]""", """["123","456"]""", """[123,"456","789"]""").forEach {
+        listOf(
+            """["123","123","456"]""",
+            """["1","123","456"]""",
+            """["123","456"]""",
+            """[123,"456","789"]"""
+        ).forEach {
             assertThrows(IOException::class.java) { parseMatchChoices(Json.parseToJsonElement(it)) }
         }
     }
