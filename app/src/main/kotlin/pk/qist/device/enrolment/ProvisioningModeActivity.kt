@@ -15,9 +15,20 @@ import androidx.annotation.RequiresApi
 class ProvisioningModeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val mode = DevicePolicyManager.PROVISIONING_MODE_FULLY_MANAGED_DEVICE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val allowed = intent.getIntegerArrayListExtra(
+                DevicePolicyManager.EXTRA_PROVISIONING_ALLOWED_PROVISIONING_MODES
+            )
+            if (allowed != null && mode !in allowed) {
+                setResult(RESULT_CANCELED)
+                finish()
+                return
+            }
+        }
         val result = Intent().putExtra(
             DevicePolicyManager.EXTRA_PROVISIONING_MODE,
-            DevicePolicyManager.PROVISIONING_MODE_FULLY_MANAGED_DEVICE
+            mode
         )
         setResult(RESULT_OK, result)
         finish()
