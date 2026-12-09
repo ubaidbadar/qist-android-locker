@@ -34,6 +34,8 @@
             android:exported="true"
             android:permission="pk.qist.device.permission.CUSTOMER_AUTH"
             android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Qist.Signin"
             android:lockTaskMode="if_whitelisted"
             android:label="Qist sign-in" />
 

@@ -70,11 +70,11 @@ internal fun LockerCodeCard(code: String, expiresAt: String, onHide: () -> Unit)
         onDispose { lifecycle.removeObserver(observer) }
     }
     var feedback by remember(code) { mutableStateOf<String?>(null) }
-    val cyan = Color(0xFF20C7DF)
-    Surface(color = Color(0xFF0C1C41), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    val cyan = MaterialTheme.colorScheme.primary
+    Surface(color = MaterialTheme.colorScheme.background, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Text("Your sign-in code", color = Color.White, style = MaterialTheme.typography.headlineSmall)
-            Text("Type it into Qist Customer to sign in.", color = Color(0xFFAABBE0))
+            Text("Type it into Qist Customer to sign in.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val columns = if (maxWidth < 260.dp || LocalDensity.current.fontScale > 1.6f) 3 else 6
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -115,7 +115,7 @@ internal fun LockerCodeCard(code: String, expiresAt: String, onHide: () -> Unit)
                     modifier = Modifier.fillMaxWidth().heightIn(
                         min = 48.dp
                     ),
-                    colors = ButtonDefaults.buttonColors(containerColor = cyan, contentColor = Color(0xFF0C1C41))
+                    colors = ButtonDefaults.buttonColors(containerColor = cyan, contentColor = MaterialTheme.colorScheme.background)
                 ) {
                     Text("Copy code")
                 }
@@ -144,7 +144,7 @@ internal fun LockerCodeCard(code: String, expiresAt: String, onHide: () -> Unit)
             feedback?.let { Text(it, color = cyan) }
             Text(
                 "Qist will never ask for this code by call, chat or through your retailer.",
-                color = Color(0xFFAABBE0),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -169,9 +169,9 @@ private fun CodeExpiry(expiresAt: String, onExpire: () -> Unit) {
         expire()
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Expires in ${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')}", color = Color(0xFFAABBE0))
+        Text("Expires in ${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')}", color = MaterialTheme.colorScheme.onSurfaceVariant)
         LinearProgressIndicator(progress = {
             remaining / 180f
-        }, modifier = Modifier.fillMaxWidth(), color = Color(0xFF20C7DF))
+        }, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)
     }
 }

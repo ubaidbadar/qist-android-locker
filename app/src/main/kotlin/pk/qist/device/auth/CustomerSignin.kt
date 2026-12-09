@@ -5,6 +5,8 @@ import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.admin.DevicePolicyManager
+import android.os.PowerManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -21,6 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -34,13 +37,15 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import pk.qist.device.R
 import pk.qist.device.data.DeviceState
 import pk.qist.device.data.Enrolment
+import pk.qist.device.data.LockState
 
 internal data class SigninRequest(
     val requestId: String,
     val kind: String,
     val challenge: String,
     val nonceHash: String,
-    val expiresAt: String
+    val expiresAt: String,
+    val choices: List<String> = emptyList()
 ) {
     fun payload(deviceId: String, decision: String, number: String) = listOf(
         "qist-customer-signin-v1", kind, requestId, deviceId, challenge, nonceHash, expiresAt, decision, number
@@ -77,13 +82,16 @@ internal class CustomerSignin(
                 register(enrolled)
                 val body = api(enrolled, "pending")
                 val pending = body.getValue("requests").jsonArray.map { parse(it.jsonObject) }
+                val previous = mutable.value.map { it.requestId }.toSet()
                 val changed = pending.map { it.requestId } != mutable.value.map { it.requestId }
+                val newMatch = pending.any { it.requestId !in previous && it.choices.size == 3 }
                 mutable.value = pending
                 mutableError.value = null
                 if (pending.isEmpty()) {
                     notifications().cancel(NOTIFICATION_ID)
                 } else if (changed) {
                     notifyPending()
+                    if (newMatch) openApprovalIfInteractive()
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -116,7 +124,7 @@ internal class CustomerSignin(
     }
 
     suspend fun decide(request: SigninRequest, approve: Boolean, number: String) = withContext(Dispatchers.IO) {
-        require(request.kind == "remote")
+        require(request.kind == "remote" || (request.kind == "otp" && !approve))
         requireUnlocked()
         val enrolled = enrolled()
         approve(enrolled, request, if (approve) "approve" else "deny", if (approve) number else "")
@@ -209,13 +217,38 @@ internal class CustomerSignin(
         text(body, "kind"),
         text(body, "challenge"),
         text(body, "nonceHash"),
-        text(body, "expiresAt")
+        text(body, "expiresAt"),
+        parseSigninChoices(body["choices"])
     )
 
     private fun text(body: JsonObject, name: String) = (body[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
         ?.takeIf { it.isNotBlank() } ?: throw IOException("Invalid sign-in response.")
 
     private fun notifications() = context.getSystemService(NotificationManager::class.java)
+
+    /** Only a server-fetched request can open UI; never wake or bypass the OS lock screen. */
+    private suspend fun openApprovalIfInteractive() {
+        val state = store.data.first()
+        // The existing payment-lock review action remains available without interrupting its emergency dialer.
+        if (state.enrolment !is Enrolment.Enrolled || state.lockState == LockState.LOCKED) return
+        withContext(Dispatchers.Main) {
+            val owner = context.getSystemService(DevicePolicyManager::class.java).isDeviceOwnerApp(context.packageName)
+            val interactive = context.getSystemService(PowerManager::class.java).isInteractive
+            val locked = context.getSystemService(KeyguardManager::class.java).isDeviceLocked
+            if (!owner || !interactive || locked) return@withContext
+            try {
+                context.startActivity(reviewIntent())
+            } catch (_: SecurityException) {
+                // The notification and explicit review action remain available.
+            } catch (_: android.content.ActivityNotFoundException) {
+                // Device policy or manufacturer may disallow the activity.
+            }
+        }
+    }
+
+    private fun reviewIntent() = Intent(context, SigninActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra(SigninActivity.EXTRA_REVIEW, true)
 
     private fun notifyPending() {
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -232,7 +265,7 @@ internal class CustomerSignin(
                 NotificationChannel(CHANNEL, "Qist sign-in requests", NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
-        val intent = Intent(context, SigninActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = reviewIntent()
         val pending = PendingIntent.getActivity(
             context,
             0,
@@ -256,4 +289,18 @@ internal class CustomerSignin(
         const val CHANNEL = "qist-customer-signin"
         const val NOTIFICATION_ID = 725
     }
+}
+
+
+/** Older servers omit choices. Reject malformed new payloads rather than guessing a number. */
+internal fun parseSigninChoices(element: kotlinx.serialization.json.JsonElement?): List<String> {
+    if (element == null) return emptyList()
+    val choices = (element as? JsonArray)?.map {
+        (it as? JsonPrimitive)?.takeIf { value -> value.isString }?.content
+            ?: throw IOException("Invalid matching choices.")
+    } ?: throw IOException("Invalid matching choices.")
+    if (choices.size != 3 || choices.distinct().size != 3 || choices.any { !it.matches(Regex("[0-9]{3}")) }) {
+        throw IOException("Invalid matching choices.")
+    }
+    return choices
 }
