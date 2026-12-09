@@ -13,7 +13,8 @@ data class DeviceState(
     val lockState: LockState = LockState.UNLOCKED,
     val pushToken: String = "",
     val lockScreen: LockScreen? = null,
-    val checkInSeconds: Long = DEFAULT_CHECK_IN_SECONDS
+    val checkInSeconds: Long = DEFAULT_CHECK_IN_SECONDS,
+    val factoryResetAllowed: Boolean = false
 ) {
     companion object {
         /** Matches the server's DEVICE_CHECKIN_SECONDS, and WorkManager's minimum period. */

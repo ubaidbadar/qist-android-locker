@@ -9,5 +9,6 @@ data class LockerUpdateState(
     val checkedETag: String? = null,
     val partialETag: String? = null,
     val partialSize: Long = 0,
-    val status: String = "pending"
+    val status: String = "pending",
+    val checkedAtMillis: Long = 0
 )

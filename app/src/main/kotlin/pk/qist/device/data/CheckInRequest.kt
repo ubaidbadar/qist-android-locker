@@ -8,5 +8,6 @@ data class CheckInRequest(
     val appVersion: String,
     val lockState: LockState,
     val pushToken: String? = null,
-    val customerApp: AppInstallReport? = null
+    val customerApp: AppInstallReport? = null,
+    val factoryResetAllowed: Boolean? = null
 )

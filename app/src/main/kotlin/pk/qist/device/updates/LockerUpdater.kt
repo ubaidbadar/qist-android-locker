@@ -52,7 +52,19 @@ class LockerUpdater(
             var remote: RemoteApk? = null
             try {
                 val remembered = before.lockerUpdate.takeIf { it.sourceUrl == url.toString() }
-                remote = source.probe(url, remembered?.checkedETag)
+                val now = System.currentTimeMillis()
+                val age = now - (remembered?.checkedAtMillis ?: 0L)
+                val due = remembered == null || remembered.checkedAtMillis <= 0 || age < 0 || age >= DAILY_MILLIS
+                if (due) {
+                    remote = source.probe(url, remembered?.checkedETag)
+                    if (remote == null) {
+                        store.updateData {
+                            if (it.enrolment != before.enrolment) it else {
+                                it.copy(lockerUpdate = it.lockerUpdate.copy(checkedAtMillis = now))
+                            }
+                        }
+                    }
+                }
                 if (remote != null) {
                     directory.mkdirs()
                     val partial = File(directory, "download.part")
@@ -112,7 +124,8 @@ class LockerUpdater(
                                     lockerUpdate = LockerUpdateState(
                                         url.toString(),
                                         checkedETag = remote.etag,
-                                        status = "up_to_date"
+                                        status = "up_to_date",
+                                        checkedAtMillis = now
                                     )
                                 )
                             }
@@ -134,7 +147,8 @@ class LockerUpdater(
                                 lockerUpdate = LockerUpdateState(
                                     url.toString(),
                                     checkedETag = remote.etag,
-                                    status = "verified"
+                                    status = "verified",
+                                    checkedAtMillis = now
                                 )
                             )
                         }
@@ -207,7 +221,8 @@ class LockerUpdater(
                     lockerUpdate = LockerUpdateState(
                         url.toString(),
                         checkedETag = etag,
-                        status = "not_newer_or_invalid"
+                        status = "not_newer_or_invalid",
+                        checkedAtMillis = System.currentTimeMillis()
                     )
                 )
             }
@@ -215,4 +230,8 @@ class LockerUpdater(
     }
 
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+    private companion object {
+        const val DAILY_MILLIS = 24L * 60 * 60 * 1000
+    }
 }

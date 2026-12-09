@@ -11,9 +11,17 @@ class FakeDevicePolicy : DevicePolicy {
 
     private fun record(name: String) = result.also { calls += name }
 
-    override fun protect() = record("protect")
+    var resetAllowed = false
 
-    override fun lock() = record("lock")
+    override fun factoryResetAllowed() = resetAllowed
+
+    override fun protect(factoryResetAllowed: Boolean) = record("protect").also {
+        if (it == PolicyResult.Applied) resetAllowed = factoryResetAllowed
+    }
+
+    override fun lock(factoryResetAllowed: Boolean) = record("lock").also {
+        if (it == PolicyResult.Applied) resetAllowed = factoryResetAllowed
+    }
 
     override fun unlock() = record("unlock")
 

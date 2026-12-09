@@ -6,10 +6,13 @@ package pk.qist.device.deviceadmin
  */
 interface DevicePolicy {
     /** Blocks factory reset, safe boot, new users, USB debugging and uninstalling this app. */
-    fun protect(): PolicyResult
+    fun protect(factoryResetAllowed: Boolean = false): PolicyResult
+
+    /** Effective Android Settings restriction; null means the framework could not be queried. */
+    fun factoryResetAllowed(): Boolean? = null
 
     /** Pins the lock screen (kiosk mode, also as the Home screen so it survives a reboot) and shows it. */
-    fun lock(): PolicyResult
+    fun lock(factoryResetAllowed: Boolean = false): PolicyResult
 
     /** Removes the lock screen. The protections stay. */
     fun unlock(): PolicyResult

@@ -31,10 +31,20 @@ class DpmDevicePolicy(
         if (blockUsbDebugging) add(UserManager.DISALLOW_DEBUGGING_FEATURES)
     }
 
-    override fun protect() = asOwner { applyProtections() }
+    override fun protect(factoryResetAllowed: Boolean) = asOwner { applyProtections(factoryResetAllowed) }
 
-    override fun lock() = asOwner {
-        applyProtections()
+    override fun factoryResetAllowed(): Boolean? = try {
+        if (dpm.isDeviceOwnerApp(packageName)) {
+            !context.getSystemService(UserManager::class.java).hasUserRestriction(UserManager.DISALLOW_FACTORY_RESET)
+        } else {
+            null
+        }
+    } catch (_: SecurityException) {
+        null
+    }
+
+    override fun lock(factoryResetAllowed: Boolean) = asOwner {
+        applyProtections(factoryResetAllowed)
         restrictNetworkChanges()
         // Only these apps may run while locked: ours, and the dialer so emergency calls and "Call branch" work.
         dpm.setLockTaskPackages(admin, lockTaskPackages())
@@ -104,8 +114,14 @@ class DpmDevicePolicy(
         }
     }
 
-    private fun applyProtections() {
-        restrictions.forEach { dpm.addUserRestriction(admin, it) }
+    private fun applyProtections(factoryResetAllowed: Boolean) {
+        restrictions.forEach { restriction ->
+            if (restriction == UserManager.DISALLOW_FACTORY_RESET && factoryResetAllowed) {
+                dpm.clearUserRestriction(admin, restriction)
+            } else {
+                dpm.addUserRestriction(admin, restriction)
+            }
+        }
         dpm.setUninstallBlocked(admin, packageName, true)
     }
 

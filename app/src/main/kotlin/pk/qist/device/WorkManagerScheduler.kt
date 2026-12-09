@@ -76,7 +76,7 @@ class WorkManagerScheduler(private val workManager: () -> WorkManager) : WorkSch
     }
 
     override fun scheduleLockerUpdates() {
-        val request = PeriodicWorkRequestBuilder<LockerUpdateWorker>(1, TimeUnit.HOURS)
+        val request = PeriodicWorkRequestBuilder<LockerUpdateWorker>(24, TimeUnit.HOURS)
             .setConstraints(updateConstraints())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_SECONDS, TimeUnit.SECONDS)
             .build()
