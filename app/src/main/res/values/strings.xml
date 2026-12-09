@@ -20,4 +20,5 @@
     <string name="lock_call_branch_description">Call %1$s at %2$s</string>
     <string name="lock_emergency_call">Emergency call</string>
 
+    <string name="lock_bank_details">Bank transfer details</string>
 </resources>

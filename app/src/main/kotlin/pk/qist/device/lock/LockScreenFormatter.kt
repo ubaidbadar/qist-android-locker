@@ -15,6 +15,8 @@ object LockScreenFormatter {
     private const val FALLBACK_MESSAGE = "This phone is locked. Please contact the shop that sold it to unlock it."
 
     fun format(screen: LockScreen, now: Date = Date()) = LockScreenUi(
+        retailerName = screen.retailerName.ifBlank { null },
+        paymentMethods = screen.paymentMethods.filter { it.enabled && it.kind == "bank" && it.accountNumber.isNotBlank() },
         message = screen.message.ifBlank { FALLBACK_MESSAGE },
         amountDue = screen.amountDue.takeIf { it > 0 }?.let(::rupees),
         nextDueDate = screen.nextDueDate?.let(::date),

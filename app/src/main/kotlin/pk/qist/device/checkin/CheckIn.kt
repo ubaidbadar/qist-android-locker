@@ -6,8 +6,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import pk.qist.device.AppInfo
 import pk.qist.device.WorkScheduler
-import pk.qist.device.apk.AppInstallReport
-import pk.qist.device.apk.AppInstallState
 import pk.qist.device.data.AckRequest
 import pk.qist.device.data.ApiResult
 import pk.qist.device.data.CheckInRequest
@@ -49,7 +47,6 @@ class CheckIn(
                 state.pushToken.takeIf {
                     it.isNotBlank()
                 },
-                state.customerApp.report,
                 policy.factoryResetAllowed()
             )
         when (val result = api.checkIn(enrolled.credential, request)) {
@@ -70,49 +67,15 @@ class CheckIn(
         if (response.checkInSeconds != before.checkInSeconds) scheduler.scheduleCheckIns(response.checkInSeconds)
         policy.protect(response.factoryResetAllowed)
 
-        // Only store metadata here. APK download/installation is a separate delayed job, after commands finish.
-        store.updateData {
-            val previous = it.customerApp
-            val release = response.customerAppRelease
-            val changed = previous.release != release
-            it.copy(
-                customerApp = previous.copy(
-                    release = release,
-                    notBefore = previous.notBefore.takeIf { time -> time > 0 }
-                        ?: (System.currentTimeMillis() + AppInstallState.SETUP_DELAY_MILLIS),
-                    report = if (release ==
-                        null
-                    ) {
-                        AppInstallReport("not_configured")
-                    } else if (changed) {
-                        AppInstallReport()
-                    } else {
-                        previous.report
-                    },
-                    blockedSha256 = if (changed) null else previous.blockedSha256
-                )
-            )
-        }
-
         if (response.commands.isEmpty()) {
             reconcile(before.lockState, response.lockState)
-            scheduleCustomerApp(before.customerApp.release != response.customerAppRelease)
             return CheckInOutcome.Done
         }
         for (command in response.commands.map { it.toCommand() }) {
             val outcome = carryOut(credential, command)
             if (outcome != CheckInOutcome.Done) return outcome
         }
-        scheduleCustomerApp(before.customerApp.release != response.customerAppRelease)
         return CheckInOutcome.Done
-    }
-
-    private suspend fun scheduleCustomerApp(replace: Boolean) {
-        val state = store.data.first()
-        val app = state.customerApp
-        val release = app.release ?: return
-        if (state.enrolment !is Enrolment.Enrolled) return
-        scheduler.scheduleCustomerApp(release.wifiOnly, app.notBefore - System.currentTimeMillis(), replace)
     }
 
     private suspend fun carryOut(credential: String, command: Command): CheckInOutcome {

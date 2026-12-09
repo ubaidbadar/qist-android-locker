@@ -24,11 +24,8 @@ android {
         // QR provisioning of a Device Owner needs Android 7.0.
         minSdk = 24
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.2.2"
-        val updateUrl = setting("qist.lockerUpdateApkUrl")
-        require(updateUrl.startsWith("https://")) { "qist.lockerUpdateApkUrl must use https" }
-        buildConfigField("String", "LOCKER_UPDATE_APK_URL", "\"$updateUrl\"")
+        versionCode = 5
+        versionName = "0.2.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -65,7 +62,6 @@ android {
     }
 
     buildFeatures {
-        aidl = true
         compose = true
         buildConfig = true
     }

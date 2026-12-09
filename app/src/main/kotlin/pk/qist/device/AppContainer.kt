@@ -15,8 +15,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
-import pk.qist.device.apk.ApkDownload
-import pk.qist.device.apk.ManagedApkInstaller
 import pk.qist.device.checkin.CheckIn
 import pk.qist.device.checkin.CommandRunner
 import pk.qist.device.data.DeviceApi
@@ -78,45 +76,6 @@ class AppContainer(private val context: Context) {
     val scheduler: WorkScheduler by lazy { WorkManagerScheduler { WorkManager.getInstance(context) } }
 
     val enroller by lazy { Enroller(api, store, policy, scheduler, appInfo) }
-
-    val customerInstaller by lazy {
-        val downloads = httpClient.newBuilder()
-            .readTimeout(60, TimeUnit.SECONDS)
-            .callTimeout(180, TimeUnit.SECONDS)
-            .build()
-        ManagedApkInstaller(context, store, scheduler, ApkDownload(downloads), io)
-    }
-
-    private val updateClient by lazy {
-        httpClient.newBuilder().followRedirects(false).followSslRedirects(false)
-            .readTimeout(60, TimeUnit.SECONDS).callTimeout(180, TimeUnit.SECONDS).build()
-    }
-
-    val lockerInstaller by lazy {
-        ManagedApkInstaller(
-            context,
-            store,
-            scheduler,
-            ApkDownload(updateClient),
-            io,
-            pk.qist.device.apk.InstallTarget.LOCKER
-        )
-    }
-
-    val lockerUpdater by lazy {
-        pk.qist.device.updates.LockerUpdater(
-            context,
-            store,
-            pk.qist.device.updates.CloudflareApkSource(updateClient),
-            BuildConfig.LOCKER_UPDATE_APK_URL.toHttpUrl(),
-            lockerInstaller,
-            io
-        )
-    }
-
-    internal val customerSignin by lazy {
-        pk.qist.device.auth.CustomerSignin(context, store, httpClient, BuildConfig.API_URL.toHttpUrl(), json)
-    }
 
     val checkIn by lazy { CheckIn(api, store, policy, CommandRunner(store, policy), scheduler, appInfo) }
 }
