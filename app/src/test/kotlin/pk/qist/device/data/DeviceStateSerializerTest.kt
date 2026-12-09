@@ -16,7 +16,7 @@ class DeviceStateSerializerTest {
 
         override fun open(sealed: ByteArray) = sealed.reversedArray()
     }
-    private val serializer = DeviceStateSerializer(reversing, Json)
+    private val serializer = DeviceStateSerializer(reversing, Json { ignoreUnknownKeys = true })
 
     @Test
     fun `state survives a write and read`() = runTest {
@@ -53,6 +53,16 @@ class DeviceStateSerializerTest {
         assertFalse(payload.contains("lockerApp"))
         assertFalse(payload.contains("lockerUpdate"))
         assertEquals(old, serializer.readFrom(ByteArrayInputStream(reversing.seal(payload.encodeToByteArray()))))
+    }
+
+    @Test
+    fun `legacy registration token does not invalidate enrolled state`() = runTest {
+        val state = DeviceState(enrolment = Enrolment.Enrolled("d1", "d1.secret"), lockState = LockState.LOCKED)
+        val payload = Json.encodeToString(DeviceState.serializer(), state)
+            .dropLast(1) + ""","pushToken":"old-token"}"""
+        val bytes = reversing.seal(payload.encodeToByteArray())
+
+        assertEquals(state, serializer.readFrom(ByteArrayInputStream(bytes)))
     }
 
     @Test(expected = CorruptionException::class)

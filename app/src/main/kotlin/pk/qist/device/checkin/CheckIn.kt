@@ -43,7 +43,6 @@ class CheckIn(
         val request = CheckInRequest(
             appVersion = appInfo.appVersion,
             lockState = state.lockState,
-            pushToken = state.pushToken.takeIf { it.isNotBlank() },
             factoryResetAllowed = policy.factoryResetAllowed()
         )
         when (val result = api.checkIn(enrolled.credential, request)) {

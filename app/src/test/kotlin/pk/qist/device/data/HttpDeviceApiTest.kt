@@ -9,6 +9,7 @@ import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Test
 
@@ -40,6 +41,7 @@ class HttpDeviceApiTest {
         val request = server.takeRequest()
         assertEquals("/api/v1/device/enroll", request.url.encodedPath)
         assertEquals(null, request.headers["Authorization"])
+        assertFalse(request.body?.utf8().orEmpty().contains("pushToken"))
     }
 
     @Test
@@ -52,7 +54,9 @@ class HttpDeviceApiTest {
         assertEquals(LockState.LOCKED, response.lockState)
         assertEquals(listOf(CommandDto("c1", "lock")), response.commands)
         assertEquals(150_000L, response.lockScreen.amountDue)
-        assertEquals("Bearer d1.secret", server.takeRequest().headers["Authorization"])
+        val request = server.takeRequest()
+        assertEquals("Bearer d1.secret", request.headers["Authorization"])
+        assertFalse(request.body?.utf8().orEmpty().contains("pushToken"))
     }
 
     @Test

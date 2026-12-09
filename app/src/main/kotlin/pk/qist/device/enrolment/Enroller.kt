@@ -37,9 +37,7 @@ class Enroller(
     suspend fun enrol(): EnrolOutcome {
         val state = store.data.first()
         val pending = state.enrolment as? Enrolment.Pending ?: return EnrolOutcome.NothingToDo
-        val pushToken = state.pushToken.takeIf { it.isNotBlank() }
-        val request =
-            EnrollRequest(pending.enrolToken, appInfo.appVersion, appInfo.androidVersion, pushToken = pushToken)
+        val request = EnrollRequest(pending.enrolToken, appInfo.appVersion, appInfo.androidVersion)
         return when (val result = api.enroll(request)) {
             is ApiResult.Success -> {
                 val credential = result.value
