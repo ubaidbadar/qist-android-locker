@@ -49,7 +49,8 @@ class CheckIn(
                 state.pushToken.takeIf {
                     it.isNotBlank()
                 },
-                state.customerApp.report
+                state.customerApp.report,
+                policy.factoryResetAllowed()
             )
         when (val result = api.checkIn(enrolled.credential, request)) {
             is ApiResult.Success -> apply(enrolled.credential, state, result.value)
@@ -59,9 +60,15 @@ class CheckIn(
     }
 
     private suspend fun apply(credential: String, before: DeviceState, response: CheckInResponse): CheckInOutcome {
-        store.updateData { it.copy(lockScreen = response.lockScreen, checkInSeconds = response.checkInSeconds) }
+        store.updateData {
+            it.copy(
+                lockScreen = response.lockScreen,
+                checkInSeconds = response.checkInSeconds,
+                factoryResetAllowed = response.factoryResetAllowed
+            )
+        }
         if (response.checkInSeconds != before.checkInSeconds) scheduler.scheduleCheckIns(response.checkInSeconds)
-        policy.protect()
+        policy.protect(response.factoryResetAllowed)
 
         // Only store metadata here. APK download/installation is a separate delayed job, after commands finish.
         store.updateData {

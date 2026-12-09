@@ -9,5 +9,6 @@ data class CheckInResponse(
     val lockScreen: LockScreen,
     val commands: List<CommandDto>,
     val checkInSeconds: Long,
-    val customerAppRelease: ApkRelease? = null
+    val customerAppRelease: ApkRelease? = null,
+    val factoryResetAllowed: Boolean = false
 )

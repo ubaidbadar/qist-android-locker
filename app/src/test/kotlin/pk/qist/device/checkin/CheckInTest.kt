@@ -99,6 +99,27 @@ class CheckInTest {
     }
 
     @Test
+    fun `authorized reset setting is preserved across lock commands and reported next check-in`() = runTest {
+        val store = InMemoryStore(enrolled)
+        api.checkInResult = ApiResult.Success(
+            CheckInResponse(
+                LockState.UNLOCKED,
+                LockScreen(),
+                listOf(CommandDto("lock1", "lock")),
+                900,
+                factoryResetAllowed = true
+            )
+        )
+        assertEquals(CheckInOutcome.Done, checkIn(store).run())
+        assertEquals(true, store.value.factoryResetAllowed)
+        assertEquals(true, policy.resetAllowed)
+        respond(lockState = LockState.LOCKED)
+        checkIn(store).run()
+        assertEquals(true, api.checkIns.last().second.factoryResetAllowed)
+        assertEquals(false, policy.resetAllowed)
+    }
+
+    @Test
     fun `a lock command locks the phone and is acknowledged as applied`() = runTest {
         val store = InMemoryStore(enrolled)
         respond("c1" to "lock")
