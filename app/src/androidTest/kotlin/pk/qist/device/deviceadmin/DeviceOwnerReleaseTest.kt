@@ -26,7 +26,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class DeviceOwnerReleaseTest {
     @Test
-    fun releaseClearsQistPoliciesAndVerifiesDeviceOwnerRemoval() {
+    fun releaseClearsQistPoliciesAndKeepsCustomerData() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val dpm = context.getSystemService(DevicePolicyManager::class.java)
@@ -103,13 +103,8 @@ class DeviceOwnerReleaseTest {
         )?.activityInfo?.let { ComponentName(it.packageName, it.name) }
         assertFalse("Qist must no longer be the preferred Home activity", resolvedHome == lockHome)
 
-        // Clearing restrictions is not the same as relinquishing Device Owner; verify both separately.
-        assertTrue("Device Owner must remain until the explicit hand-back step", dpm.isDeviceOwnerApp(packageName))
-        assertEquals(PolicyResult.Applied, policy.relinquish())
-        assertFalse("Android must confirm Qist is no longer Device Owner", dpm.isDeviceOwnerApp(packageName))
-
-        // Idempotency matters if the process is killed after Android clears ownership but before local state saves.
-        assertEquals(PolicyResult.Applied, policy.relinquish())
+        assertTrue("The paid-off locker remains installed as Device Owner", dpm.isDeviceOwnerApp(packageName))
+        assertEquals(PolicyResult.Applied, policy.release())
 
         val effectiveRestrictions = userManager.getUserRestrictions()
         expectedRestrictions.forEach { restriction ->

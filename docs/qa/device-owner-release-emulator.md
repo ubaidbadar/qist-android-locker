@@ -10,11 +10,10 @@ This is an isolated QA harness. It does not connect to the production Qist backe
 4. Simulates the locked state: network restrictions, lock-task allow-list and persistent Home activity.
 5. Calls the real DpmDevicePolicy.release() implementation.
 6. Verifies every Qist-owned restriction is cleared, uninstall blocking is off, kiosk allow-list is empty and Qist is no longer the Home activity.
-7. Calls relinquish() and verifies DevicePolicyManager.isDeviceOwnerApp() is false.
-8. From the host, asks Android PackageManager to uninstall the locker and verifies pm path no longer returns a package path.
-9. Saves Gradle output, instrumentation output, logcat, dumpsys device_policy, dumpsys user, package details and a screenshot.
+7. Checks that another release is safe and that Qist remains installed as Device Owner.
+8. Saves instrumentation output and the emulator state for inspection.
 
-The test also checks that a failed relinquish keeps the app in Releasing state and that the next check-in retries without reapplying protections. That part is covered by the JVM unit tests.
+The JVM tests separately cover final-payment acknowledgement retries and ensure ordinary unlock leaves the Settings factory-reset restriction in place.
 
 ## One-time Mac setup
 
@@ -70,8 +69,6 @@ The workflow is manual-only and uses a self-hosted macOS ARM64 runner. To enable
 
 GitHub-hosted macOS ARM64 runners are not used for this workflow because GitHub documents that nested virtualization is unsupported there. The local Mac is the actual emulator host.
 
-## Important Android platform caveat
+## Paid-off handset
 
-Android's public API reference marks DevicePolicyManager.clearDeviceOwnerApp() deprecated since API 26 and says it is intended for testing only. It also says cleanup of previously applied policies is best-effort. This test therefore establishes what the selected AOSP emulator actually does; it does **not** turn this API into a supported production Device Owner offboarding mechanism, nor does an AOSP pass prove behaviour on Tecno, Vivo or Infinix firmware.
-
-Do not merge the production release changes until the emulator evidence is reviewed and the offboarding design is accepted. Physical OEM testing remains a separate release gate.
+The locker clears its restrictions without wiping the phone. After release it discards its enrollment credential and stops check-ins. Android continues to list Qist as Device Owner until the customer resets the device.

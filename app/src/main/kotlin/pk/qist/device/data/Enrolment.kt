@@ -25,7 +25,7 @@ sealed interface Enrolment {
     }
 
     /**
-     * Paid off: local protections are removed; waiting for server confirmation and verified Device Owner removal.
+     * Paid off: local protections are removed; waiting for server confirmation.
      * Saved before confirming so an interrupted hand-back resumes on the next run instead of reapplying protections.
      */
     @Serializable
@@ -44,7 +44,7 @@ sealed interface Enrolment {
     @SerialName("revoked")
     data object Revoked : Enrolment
 
-    /** Paid off: every protection removed and Device Owner given up. The phone is the customer's alone. */
+    /** Paid off: restrictions cleared, credential discarded, and management stopped. */
     @Serializable
     @SerialName("released")
     data object Released : Enrolment

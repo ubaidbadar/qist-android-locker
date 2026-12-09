@@ -65,24 +65,16 @@ class CheckInTest {
     }
 
     @Test
-    fun `authorized reset setting is preserved across lock commands and reported next check-in`() = runTest {
+    fun `reset remains blocked after an ordinary unlock and becomes available on release`() = runTest {
         val store = InMemoryStore(enrolled)
-        api.checkInResult = ApiResult.Success(
-            CheckInResponse(
-                LockState.UNLOCKED,
-                LockScreen(),
-                listOf(CommandDto("lock1", "lock")),
-                900,
-                factoryResetAllowed = true
-            )
-        )
-        assertEquals(CheckInOutcome.Done, checkIn(store).run())
-        assertEquals(true, store.value.factoryResetAllowed)
-        assertEquals(true, policy.resetAllowed)
-        respond(lockState = LockState.LOCKED)
+        respond("lock" to "lock", "unlock" to "unlock")
         checkIn(store).run()
-        assertEquals(true, api.checkIns.last().second.factoryResetAllowed)
         assertEquals(false, policy.resetAllowed)
+        respond("paid" to "release")
+        assertEquals(CheckInOutcome.Released, checkIn(store).run())
+        assertEquals(true, policy.resetAllowed)
+        assertEquals(CheckInOutcome.NotEnrolled, checkIn(store).run())
+        assertEquals(true, policy.resetAllowed)
     }
 
     @Test
@@ -143,20 +135,32 @@ class CheckInTest {
     }
 
     @Test
-    fun `release clears protections, confirms, then gives up device owner and stops check-ins`() = runTest {
+    fun `release clears protections, confirms, then stops check-ins`() = runTest {
         val store = InMemoryStore(enrolled.copy(lockState = LockState.LOCKED))
         respond("c3" to "release", lockState = LockState.LOCKED)
 
         assertEquals(CheckInOutcome.Released, checkIn(store).run())
 
-        assertEquals(listOf("protect", "release", "relinquish"), policy.calls)
+        assertEquals(listOf("protect", "release"), policy.calls)
         assertEquals(listOf("c3" to AckRequest(APPLIED)), api.acks)
         assertEquals(DeviceState(enrolment = Enrolment.Released), store.value)
         assertEquals(listOf("cancel check-ins"), scheduler.requests)
     }
 
     @Test
-    fun `release keeps device owner until the server has the confirmation`() = runTest {
+    fun `a refused release is retried before the server is told it completed`() = runTest {
+        val store = InMemoryStore(enrolled)
+        respond("paid" to "release")
+        policy.result = PolicyResult.Failed("Android refused cleanup")
+        assertEquals(CheckInOutcome.RetryLater, checkIn(store).run())
+        assertEquals(0, api.acks.size)
+        policy.result = PolicyResult.Applied
+        assertEquals(CheckInOutcome.Released, checkIn(store).run())
+        assertEquals(listOf("paid" to AckRequest(APPLIED)), api.acks)
+    }
+
+    @Test
+    fun `release retries its acknowledgement after a network failure`() = runTest {
         val store = InMemoryStore(enrolled)
         respond("c3" to "release")
         api.ackResult = ApiResult.NetworkError
@@ -173,7 +177,7 @@ class CheckInTest {
 
         assertEquals(CheckInOutcome.Released, checkIn(store).run())
 
-        assertEquals(listOf("relinquish"), policy.calls)
+        assertEquals(emptyList<String>(), policy.calls)
         assertEquals(listOf("c3" to AckRequest(APPLIED)), api.acks)
         assertEquals(0, api.checkIns.size)
         assertEquals(Enrolment.Released, store.value.enrolment)
@@ -185,29 +189,7 @@ class CheckInTest {
         api.ackResult = ApiResult.ServerError(409)
 
         assertEquals(CheckInOutcome.Released, checkIn(store).run())
-        assertEquals(listOf("relinquish"), policy.calls)
-    }
-
-    @Test
-    fun `failed Device Owner removal stays pending and does not stop check-ins`() = runTest {
-        val store = InMemoryStore(enrolled)
-        policy.relinquishResult = PolicyResult.Failed("android refused the policy")
-        respond("c4" to "release")
-
-        assertEquals(CheckInOutcome.RetryLater, checkIn(store).run())
-
-        assertEquals(listOf("protect", "release", "relinquish"), policy.calls)
-        assertEquals(Enrolment.Releasing("d1", "d1.secret", "c4"), store.value.enrolment)
-        assertEquals(emptyList<String>(), scheduler.requests)
-
-        // A later retry succeeds after Android confirms that Device Owner has actually been cleared.
-        policy.relinquishResult = PolicyResult.Applied
-        assertEquals(CheckInOutcome.Released, checkIn(store).run())
-
-        assertEquals(listOf("protect", "release", "relinquish", "relinquish"), policy.calls)
-        assertEquals(Enrolment.Released, store.value.enrolment)
-        assertEquals(listOf("cancel check-ins"), scheduler.requests)
-        assertEquals(listOf("c4", "c4"), api.acks.map { it.first })
+        assertEquals(emptyList<String>(), policy.calls)
     }
 
     @Test
@@ -219,7 +201,7 @@ class CheckInTest {
 
         runCatching { checkIn.run() }
 
-        assertEquals(listOf("protect", "release", "relinquish"), policy.calls)
+        assertEquals(listOf("protect", "release"), policy.calls)
         assertEquals(Enrolment.Released, store.value.enrolment)
     }
 

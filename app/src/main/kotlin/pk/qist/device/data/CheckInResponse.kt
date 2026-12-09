@@ -7,6 +7,5 @@ data class CheckInResponse(
     val lockState: LockState,
     val lockScreen: LockScreen,
     val commands: List<CommandDto>,
-    val checkInSeconds: Long,
-    val factoryResetAllowed: Boolean = false
+    val checkInSeconds: Long
 )

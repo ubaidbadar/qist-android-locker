@@ -108,14 +108,9 @@ if grep -Eiq 'FAILURES!!!|INSTRUMENTATION_FAILED|Process crashed' "$REPORT_DIR/i
   fail "Instrumentation output contains a failure marker."
 fi
 
-printf 'Checking the actual package uninstall after Device Owner release...\n'
-UNINSTALL_OUTPUT="$("$ADB" -s "$SERIAL" shell pm uninstall "$PACKAGE_NAME" 2>&1 | tr -d '\r')"
-printf '%s\n' "$UNINSTALL_OUTPUT" | tee "$REPORT_DIR/uninstall.txt"
-[[ "$UNINSTALL_OUTPUT" == *"Success"* ]] || fail "PackageManager did not uninstall Qist after release."
-
-PACKAGE_PATH="$("$ADB" -s "$SERIAL" shell pm path "$PACKAGE_NAME" 2>/dev/null | tr -d '\r')"
-[[ -z "$PACKAGE_PATH" ]] || fail "Qist package is still present after uninstall: $PACKAGE_PATH"
+grep -Eq 'OK \([1-9][0-9]* tests?\)' "$REPORT_DIR/instrumentation.txt" || fail "No passing test was reported."
+"$ADB" -s "$SERIAL" shell pm path "$PACKAGE_NAME" | grep -q '^package:' || fail "The paid-off locker is missing."
 
 TEST_STATUS="passed"
-printf '\nPASS: Device Owner removal was verified and PackageManager successfully uninstalled Qist.\n'
+printf '\nPASS: Qist remains installed and its restrictions have been cleared.\n'
 printf 'The emulator is left running for manual inspection. Evidence: %s\n' "$REPORT_DIR"

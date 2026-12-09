@@ -57,12 +57,11 @@ class CheckIn(
         store.updateData {
             it.copy(
                 lockScreen = response.lockScreen,
-                checkInSeconds = response.checkInSeconds,
-                factoryResetAllowed = response.factoryResetAllowed
+                checkInSeconds = response.checkInSeconds
             )
         }
         if (response.checkInSeconds != before.checkInSeconds) scheduler.scheduleCheckIns(response.checkInSeconds)
-        policy.protect(response.factoryResetAllowed)
+        policy.protect()
 
         if (response.commands.isEmpty()) {
             reconcile(before.lockState, response.lockState)
@@ -77,7 +76,9 @@ class CheckIn(
 
     private suspend fun carryOut(credential: String, command: Command): CheckInOutcome {
         val result = runner.run(command)
-        if (command is Command.Release && result == PolicyResult.Applied) {
+        if (command is Command.Release) {
+            // Keep the authenticated release pending until Android confirms all restrictions were cleared.
+            if (result is PolicyResult.Failed) return CheckInOutcome.RetryLater
             val enrolled = store.data.first().enrolment as? Enrolment.Enrolled ?: return CheckInOutcome.NotEnrolled
             val releasing = Enrolment.Releasing(enrolled.deviceId, credential, command.id)
             store.updateData { it.copy(enrolment = releasing) }
@@ -135,23 +136,11 @@ class CheckIn(
         return CheckInOutcome.StoodDown
     }
 
-    /**
-     * The server has the release confirmation: forget the credential, give up Device Owner, and only then stop
-     * check-ins. Cancelling check-ins stops the very job running this code, so it must come last.
-     */
-    private suspend fun finishRelease(): CheckInOutcome = when (policy.relinquish()) {
-        PolicyResult.Applied -> {
-            // Persist completion only after Android confirms this package is no longer Device Owner.
-            store.updateData { DeviceState(enrolment = Enrolment.Released) }
-            // Cancelling check-ins stops the very job running this code, so it must come last.
-            scheduler.cancelCheckIns()
-            CheckInOutcome.Released
-        }
-
-        is PolicyResult.Failed -> {
-            // Keep Enrolment.Releasing and periodic check-ins so the hand-back can be retried safely.
-            CheckInOutcome.RetryLater
-        }
+    private suspend fun finishRelease(): CheckInOutcome {
+        // Commit the terminal state before cancelling the worker that is running this check-in.
+        store.updateData { DeviceState(enrolment = Enrolment.Released) }
+        scheduler.cancelCheckIns()
+        return CheckInOutcome.Released
     }
 
     private companion object {

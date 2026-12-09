@@ -1,7 +1,6 @@
 package pk.qist.device.checkin
 
 import androidx.datastore.core.DataStore
-import kotlinx.coroutines.flow.first
 import pk.qist.device.data.DeviceState
 import pk.qist.device.data.LockState
 import pk.qist.device.deviceadmin.DevicePolicy
@@ -21,7 +20,7 @@ class CommandRunner(private val store: DataStore<DeviceState>, private val polic
 
     suspend fun lock(): PolicyResult {
         setLockState(LockState.LOCKED)
-        val result = policy.lock(store.data.first().factoryResetAllowed)
+        val result = policy.lock()
         if (result is PolicyResult.Failed) setLockState(LockState.UNLOCKED)
         return result
     }

@@ -31,7 +31,7 @@ class DpmDevicePolicy(
         if (blockUsbDebugging) add(UserManager.DISALLOW_DEBUGGING_FEATURES)
     }
 
-    override fun protect(factoryResetAllowed: Boolean) = asOwner { applyProtections(factoryResetAllowed) }
+    override fun protect() = asOwner { applyProtections() }
 
     override fun factoryResetAllowed(): Boolean? = try {
         if (dpm.isDeviceOwnerApp(packageName)) {
@@ -43,8 +43,8 @@ class DpmDevicePolicy(
         null
     }
 
-    override fun lock(factoryResetAllowed: Boolean) = asOwner {
-        applyProtections(factoryResetAllowed)
+    override fun lock() = asOwner {
+        applyProtections()
         restrictNetworkChanges()
         // Only these apps may run while locked: ours, and the dialer so emergency calls and "Call branch" work.
         dpm.setLockTaskPackages(admin, lockTaskPackages())
@@ -95,33 +95,8 @@ class DpmDevicePolicy(
         }
     }
 
-    /**
-     * Android deprecates clearDeviceOwnerApp and documents it as test-only/best-effort. Keep the call isolated,
-     * idempotent, and verify the framework's owner state instead of assuming a non-throwing call succeeded.
-     */
-    @Suppress("DEPRECATION")
-    override fun relinquish(): PolicyResult {
-        if (!dpm.isDeviceOwnerApp(packageName)) return PolicyResult.Applied
-        return try {
-            dpm.clearDeviceOwnerApp(packageName)
-            if (dpm.isDeviceOwnerApp(packageName)) {
-                PolicyResult.Failed(OWNER_REMAINS)
-            } else {
-                PolicyResult.Applied
-            }
-        } catch (_: SecurityException) {
-            PolicyResult.Failed(REFUSED)
-        }
-    }
-
-    private fun applyProtections(factoryResetAllowed: Boolean) {
-        restrictions.forEach { restriction ->
-            if (restriction == UserManager.DISALLOW_FACTORY_RESET && factoryResetAllowed) {
-                dpm.clearUserRestriction(admin, restriction)
-            } else {
-                dpm.addUserRestriction(admin, restriction)
-            }
-        }
+    private fun applyProtections() {
+        restrictions.forEach { dpm.addUserRestriction(admin, it) }
         dpm.setUninstallBlocked(admin, packageName, true)
     }
 
@@ -194,7 +169,6 @@ class DpmDevicePolicy(
         const val SYSTEM_PHONE = "com.android.phone"
         const val NOT_OWNER = "app is not device owner"
         const val REFUSED = "android refused the policy"
-        const val OWNER_REMAINS = "android still reports this app as device owner"
         const val RESTRICTIONS_REMAIN = "android did not clear all Qist restrictions"
         const val UNINSTALL_STILL_BLOCKED = "android still blocks Qist uninstall"
         const val LOCK_TASK_STILL_CONFIGURED = "android still has Qist lock-task packages configured"
