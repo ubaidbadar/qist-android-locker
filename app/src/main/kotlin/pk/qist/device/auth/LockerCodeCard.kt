@@ -35,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -71,9 +70,17 @@ internal fun LockerCodeCard(code: String, expiresAt: String, onHide: () -> Unit)
     }
     var feedback by remember(code) { mutableStateOf<String?>(null) }
     val cyan = MaterialTheme.colorScheme.primary
-    Surface(color = MaterialTheme.colorScheme.background, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Text("Your sign-in code", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "Your sign-in code",
+                color = MaterialTheme.colorScheme.onBackground,
+                style = MaterialTheme.typography.headlineSmall
+            )
             Text("Type it into Qist Customer to sign in.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val columns = if (maxWidth < 260.dp || LocalDensity.current.fontScale > 1.6f) 3 else 6
@@ -83,9 +90,18 @@ internal fun LockerCodeCard(code: String, expiresAt: String, onHide: () -> Unit)
                             digits.forEach { digit ->
                                 Box(
                                     Modifier.weight(1f).heightIn(min = 62.dp)
-                                        .border(1.dp, Color(0xFF3A5EBB), RoundedCornerShape(14.dp))
+                                        .border(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.outlineVariant,
+                                            RoundedCornerShape(14.dp)
+                                        )
                                         .background(
-                                            Brush.verticalGradient(listOf(Color(0xFF173877), Color(0xFF102454))),
+                                            Brush.verticalGradient(
+                                                listOf(
+                                                    MaterialTheme.colorScheme.surface,
+                                                    MaterialTheme.colorScheme.background
+                                                )
+                                            ),
                                             RoundedCornerShape(14.dp)
                                         )
                                         .padding(vertical = 12.dp),
@@ -115,7 +131,10 @@ internal fun LockerCodeCard(code: String, expiresAt: String, onHide: () -> Unit)
                     modifier = Modifier.fillMaxWidth().heightIn(
                         min = 48.dp
                     ),
-                    colors = ButtonDefaults.buttonColors(containerColor = cyan, contentColor = MaterialTheme.colorScheme.background)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cyan,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                 ) {
                     Text("Copy code")
                 }
@@ -138,7 +157,7 @@ internal fun LockerCodeCard(code: String, expiresAt: String, onHide: () -> Unit)
                             "Open Qist Customer from your home screen."
                     }
                 }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Text("Open Qist", color = Color.White)
+                    Text("Open Qist", color = MaterialTheme.colorScheme.onBackground)
                 }
             }
             feedback?.let { Text(it, color = cyan) }
@@ -169,7 +188,10 @@ private fun CodeExpiry(expiresAt: String, onExpire: () -> Unit) {
         expire()
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Expires in ${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Expires in ${remaining / 60}:${(remaining % 60).toString().padStart(2, '0')}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         LinearProgressIndicator(progress = {
             remaining / 180f
         }, modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primary)

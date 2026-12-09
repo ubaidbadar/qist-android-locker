@@ -2,6 +2,7 @@ package pk.qist.device.auth
 
 import android.Manifest
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -11,14 +12,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -45,9 +44,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -61,128 +64,154 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pk.qist.device.R
 import pk.qist.device.container
+import pk.qist.device.data.DeviceState
 import pk.qist.device.data.Enrolment
 import pk.qist.device.ui.theme.QistLockColors
 
-/** The request comes from authenticated repository state. Intent extras can only request review. */
+/** Intent extras choose presentation only; they never authorize sign-in or carry any secrets. */
 class SigninActivity : ComponentActivity() {
     private var busy by mutableStateOf(false)
+    private var refreshing by mutableStateOf(false)
     private var message by mutableStateOf<String?>(null)
     private var outcome by mutableStateOf<String?>(null)
-    private var modalOnly by mutableStateOf(false)
-    private var review by mutableStateOf(false)
-    private var loaded by mutableStateOf(false)
+    private var reviewOnly by mutableStateOf(false)
+    private var selected by mutableStateOf<SigninRequest?>(null)
 
-    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        modalOnly = intent.getBooleanExtra(EXTRA_REVIEW, false)
-        review = modalOnly
+        reviewOnly = intent.getBooleanExtra(REVIEW_ONLY, false)
         setContent {
             MaterialTheme(colorScheme = QistLockColors) {
-                val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
+                val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
                 val requests by container.customerSignin.requests.collectAsStateWithLifecycle()
                 val unavailable by container.customerSignin.unavailable.collectAsStateWithLifecycle()
-                val device by container.store.data.collectAsStateWithLifecycle(initialValue = null)
-                val request = requests.firstOrNull()
-                val dismiss = {
-                    review = false
-                    outcome = null
-                    message = null
-                    if (modalOnly) finish()
-                }
-                Box(Modifier.fillMaxSize()) {
-                    if (!modalOnly) {
-                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                            Column(
-                                Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
-                                    .padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(24.dp)
-                            ) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Image(painterResource(R.drawable.qist_badge), null, Modifier.size(32.dp))
-                                    Text("Qist", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                }
-                                Image(painterResource(R.drawable.qist_badge), null, Modifier.size(104.dp))
-                                val enrolled = device?.enrolment is Enrolment.Enrolled
-                                Text(
-                                    if (device == null) "Checking device…" else if (enrolled) "Device protected" else "Device not enrolled",
-                                    style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    if (enrolled) "Qist Lock is active on this phone." else "Sign-in protection is available on an enrolled phone.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
-                                )
-                                Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium,
-                                    modifier = Modifier.fillMaxWidth()) {
-                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(if (unavailable != null) "Sign-in status unavailable" else if (!loaded) "Checking sign-in requests…" else if (request == null) "No pending requests" else "Sign-in request available",
-                                            style = MaterialTheme.typography.titleMedium)
-                                        unavailable?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
-                                        if (request != null) {
-                                            Button(onClick = { review = true }, enabled = !busy,
-                                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                                                Text("Review sign-in request", style = MaterialTheme.typography.titleMedium)
-                                            }
-                                        } else if (unavailable != null) {
-                                            OutlinedButton(onClick = { refresh() }, enabled = !busy,
-                                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Try again") }
-                                        }
-                                    }
-                                }
-                                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                                    OutlinedButton(onClick = { permission.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Allow sign-in notifications") }
-                                }
-                                OutlinedButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)) { Text("Close") }
-                            }
-                        }
+                val deviceState by container.store.data.collectAsStateWithLifecycle(initialValue = DeviceState())
+                LaunchedEffect(reviewOnly, requests) {
+                    if (reviewOnly && selected == null && outcome == null) {
+                        selected = requests.firstOrNull { it.kind == "match" } ?: requests.firstOrNull()
                     }
-                    if (review) {
-                        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                        ModalBottomSheet(
-                            onDismissRequest = dismiss,
-                            sheetState = sheetState,
-                            containerColor = MaterialTheme.colorScheme.background,
-                            contentColor = MaterialTheme.colorScheme.onBackground
+                }
+                if (reviewOnly) {
+                    Box(Modifier.fillMaxSize())
+                } else {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().safeDrawingPadding()
+                                .verticalScroll(rememberScrollState()).padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(24.dp)
                         ) {
                             Column(
-                                Modifier.fillMaxWidth().widthIn(max = 480.dp).verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 24.dp, vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                                Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(24.dp)
                             ) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Image(painterResource(R.drawable.qist_badge), null, Modifier.size(32.dp))
-                                    Text("Qist", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "Qist",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
-                                val result = outcome
-                                if (result != null) {
-                                    Text(result, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                                    Text(if (result == "Sign-in approved") "You can continue on your other phone." else "This sign-in was denied.",
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                                    LaunchedEffect(result) { delay(1500); sheetState.hide(); dismiss() }
-                                    Button(onClick = dismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Done") }
-                                } else if (request == null || unavailable != null) {
-                                    Text(if (unavailable != null) "Connection unavailable" else if (!loaded) "Checking sign-in request…" else "No pending request",
-                                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                                    (message ?: unavailable)?.let { Text(it, color = MaterialTheme.colorScheme.tertiary, textAlign = TextAlign.Center) }
-                                    if (unavailable != null) Button(onClick = { refresh() }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Try again") }
-                                    OutlinedButton(onClick = dismiss, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Close") }
-                                } else {
-                                    SigninRequestContent(request, busy, message, onDecide = { approved, number ->
-                                        decide(request, approved, number)
-                                    }, onShowCode = { showCode(request, it) }, onExpire = { refresh() })
+                                Column(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Image(painterResource(R.drawable.qist_badge), null, Modifier.size(104.dp))
+                                    Text(
+                                        if (deviceState.enrolment is Enrolment.Enrolled) {
+                                            "Qist Lock is active"
+                                        } else {
+                                            "Qist Lock"
+                                        },
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Text(
+                                        "Manage secure sign-in requests for this phone.",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                unavailable?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
+                                if (requests.isEmpty() && unavailable == null) {
+                                    Text(
+                                        if (refreshing) {
+                                            "Checking for sign-in requests…"
+                                        } else {
+                                            "No pending sign-in requests."
+                                        }
+                                    )
+                                }
+                                requests.forEach { request ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            selected = request
+                                            message = null
+                                            outcome = null
+                                        },
+                                        enabled = !busy && unavailable == null,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                                        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
+                                    ) { Text("Review sign-in request", color = MaterialTheme.colorScheme.onBackground) }
+                                }
+                                if (Build.VERSION.SDK_INT >= 33 &&
+                                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                                    PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { permission.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                    ) { Text("Allow sign-in notifications") }
+                                }
+                                if (unavailable != null) {
+                                    Button(
+                                        onClick = { refresh() },
+                                        enabled = !refreshing,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                    ) {
+                                        Text("Try again")
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = { finish() },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                ) {
+                                    Text("Close", color = MaterialTheme.colorScheme.onBackground)
                                 }
                             }
                         }
                     }
+                }
+                val request = selected
+                if (reviewOnly || request != null) {
+                    ReviewSheet(
+                        request = request,
+                        available = request != null && requests.any { it.requestId == request.requestId },
+                        busy = busy,
+                        refreshing = refreshing,
+                        unavailable = unavailable,
+                        message = message,
+                        outcome = outcome,
+                        onDecide = { approve, number -> request?.let { decide(it, approve, number) } },
+                        onShowCode = { callback -> request?.let { showCode(it, callback) } },
+                        onRetry = { refresh() },
+                        onClose = {
+                            if (reviewOnly) {
+                                finish()
+                            } else {
+                                selected = null
+                                outcome = null
+                                message = null
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -191,7 +220,7 @@ class SigninActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_REVIEW, false)) review = true
+        if (selected == null && intent.getBooleanExtra(REVIEW_ONLY, false)) reviewOnly = true
         refresh()
     }
 
@@ -201,11 +230,23 @@ class SigninActivity : ComponentActivity() {
     }
 
     private fun refresh() {
-        if (busy) return
+        if (busy || refreshing) return
+        refreshing = true
         lifecycleScope.launch {
-            container.customerSignin.refresh()
-            loaded = true
+            try {
+                container.customerSignin.refresh()
+            } finally {
+                refreshing = false
+            }
         }
+    }
+
+    private fun unlocked(): Boolean {
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (!keyguard.isDeviceLocked) return true
+        message = "Unlock this phone, then review the request again."
+        if (Build.VERSION.SDK_INT >= 26) keyguard.requestDismissKeyguard(this, null)
+        return false
     }
 
     private fun showCode(request: SigninRequest, onCode: (String) -> Unit) {
@@ -226,17 +267,8 @@ class SigninActivity : ComponentActivity() {
         }
     }
 
-    private fun unlocked(): Boolean {
-        val keyguard = getSystemService(KeyguardManager::class.java)
-        if (!keyguard.isDeviceLocked) return true
-        message = "Unlock this phone, then review the request again."
-        if (Build.VERSION.SDK_INT >= 26) keyguard.requestDismissKeyguard(this, null)
-        return false
-    }
-
     private fun decide(request: SigninRequest, approve: Boolean, number: String) {
         if (busy || !unlocked()) return
-        if (approve && request.choices.isNotEmpty() && number !in request.choices) return
         busy = true
         message = null
         lifecycleScope.launch {
@@ -246,7 +278,7 @@ class SigninActivity : ComponentActivity() {
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                message = "Could not verify this request. It may have expired or been answered on another phone."
+                message = "Could not verify the request. It may have expired or been resolved on another phone."
                 container.customerSignin.refresh()
             } finally {
                 busy = false
@@ -254,76 +286,217 @@ class SigninActivity : ComponentActivity() {
         }
     }
 
-    internal companion object {
-        const val EXTRA_REVIEW = "pk.qist.device.REVIEW_SIGNIN"
+    companion object {
+        private const val REVIEW_ONLY = "qist.review_only"
+
+        internal fun reviewIntent(context: Context): Intent = Intent(context, SigninActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(REVIEW_ONLY, true)
     }
 }
 
-/** All steps stay in the same animated sheet. The existing OTP is retained for older Customer APKs. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SigninRequestContent(
-    request: SigninRequest,
+private fun ReviewSheet(
+    request: SigninRequest?,
+    available: Boolean,
     busy: Boolean,
+    refreshing: Boolean,
+    unavailable: String?,
     message: String?,
+    outcome: String?,
     onDecide: (Boolean, String) -> Unit,
     onShowCode: ((String) -> Unit) -> Unit,
-    onExpire: () -> Unit
+    onRetry: () -> Unit,
+    onClose: () -> Unit
 ) {
-    var match by remember(request.requestId) { mutableStateOf(false) }
-    var code by remember(request.requestId) { mutableStateOf<String?>(null) }
-    var number by remember(request.requestId) { mutableStateOf("") }
-    LaunchedEffect(request.requestId) {
-        delay((signinExpiry(request.expiresAt) - System.currentTimeMillis()).coerceIn(0, 180_000))
-        code = null
-        onExpire()
+    val blocking by rememberUpdatedState(busy)
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden || !blocking }
+    )
+    val scope = rememberCoroutineScope()
+    val close by rememberUpdatedState(onClose)
+    val retry by rememberUpdatedState(onRetry)
+    var matching by remember(request?.requestId) { mutableStateOf(false) }
+    var number by remember(request?.requestId) { mutableStateOf("") }
+    var code by remember(request?.requestId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(request?.requestId) {
+        if (request != null) {
+            delay((signinExpiry(request.expiresAt) - System.currentTimeMillis()).coerceIn(0, 180_000))
+            code = null
+            retry()
+        }
     }
-    AnimatedContent(
-        targetState = match,
-        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
-        label = "sign-in step"
-    ) { selecting ->
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Image(painterResource(R.drawable.qist_badge), null, Modifier.size(72.dp))
-            Text(if (selecting) "Match the number" else "Are you signing in?",
-                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Text(
-                if (selecting) "Choose the number shown on your other phone." else "Only approve a sign-in you started. Qist will never ask you to approve someone else's request.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
-            )
-            message?.let { Text(it, color = MaterialTheme.colorScheme.tertiary, textAlign = TextAlign.Center) }
-            if (request.kind == "otp") {
-                code?.let { LockerCodeCard(it, request.expiresAt) { code = null } }
-                Button(onClick = { onShowCode { code = it } }, enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Show sign-in code") }
-            } else if (!selecting) {
-                Button(onClick = { match = true }, enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                    Text("Approve request", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-            } else if (request.choices.size == 3) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    request.choices.forEach { choice ->
-                        OutlinedButton(onClick = { onDecide(true, choice) }, enabled = !busy,
-                            modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp),
-                            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)) {
-                            Text(choice, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    LaunchedEffect(outcome) {
+        if (outcome != null) {
+            delay(1200)
+            sheetState.hide()
+            close()
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = { if (!busy) onClose() },
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        scrimColor = Color.Black.copy(alpha = 0.55f)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Image(painterResource(R.drawable.qist_badge), null, Modifier.size(64.dp))
+            val stage = when {
+                outcome != null -> "outcome"
+                refreshing && request == null -> "loading"
+                unavailable != null || !available -> "unavailable"
+                matching -> "matching"
+                else -> "review"
+            }
+            AnimatedContent(targetState = stage, label = "Sign-in review") { current ->
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    when (current) {
+                        "outcome" -> {
+                            ReviewHeading(outcome.orEmpty(), "You can return to what you were doing.")
+                        }
+
+                        "loading" -> ReviewHeading("Checking request", "Please wait while Qist verifies this request.")
+
+                        "unavailable" -> {
+                            ReviewHeading(
+                                "Request unavailable",
+                                unavailable ?: message ?: "This request has expired or was resolved."
+                            )
+                            Button(
+                                onClick = onRetry,
+                                enabled = !refreshing && !busy,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            ) {
+                                Text("Try again")
+                            }
+                        }
+
+                        "matching" -> {
+                            ReviewHeading("Match the number", "Select the number displayed on your other phone.")
+                            if (request?.kind == "match") {
+                                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                    if (maxWidth >= 260.dp && LocalDensity.current.fontScale <= 1.5f) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            request.choices.forEach { choice ->
+                                                MatchChoice(
+                                                    choice,
+                                                    enabled = !busy && available && unavailable == null,
+                                                    onSelect = { onDecide(true, choice) },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            request.choices.forEach { choice ->
+                                                MatchChoice(
+                                                    choice,
+                                                    enabled = !busy && available && unavailable == null,
+                                                    onSelect = { onDecide(true, choice) },
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                OutlinedTextField(
+                                    value = number,
+                                    onValueChange = { number = it.filter(Char::isDigit).take(3) },
+                                    label = { Text("Three-digit number") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    enabled = !busy
+                                )
+                                Button(
+                                    onClick = { onDecide(true, number) },
+                                    enabled = !busy && available && unavailable == null &&
+                                        number.matches(Regex("[0-9]{3}")),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                ) { Text("Approve sign-in") }
+                            }
+                        }
+
+                        else -> {
+                            ReviewHeading(
+                                "Are you signing in?",
+                                "Only continue if you started this sign-in on another phone. " +
+                                    "Never approve a request from a caller."
+                            )
+                            Button(
+                                onClick = { if (request?.kind == "otp") onShowCode { code = it } else matching = true },
+                                enabled = !busy && available && unavailable == null,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            ) { Text(if (request?.kind == "otp") "Show sign-in code" else "Approve request") }
                         }
                     }
                 }
-            } else {
-                OutlinedTextField(value = number, onValueChange = { number = it.filter(Char::isDigit).take(3) },
-                    label = { Text("Three-digit number") }, singleLine = true, enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                Button(onClick = { onDecide(true, number) }, enabled = !busy && number.matches(Regex("[0-9]{3}")),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Approve sign-in") }
             }
-            OutlinedButton(onClick = { onDecide(false, "") }, enabled = !busy,
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                Text("Reject request", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (stage == "review" && request?.kind == "otp") {
+                code?.let { LockerCodeCard(it, request.expiresAt) { code = null } }
             }
+            if (stage == "review" || stage == "matching") {
+                OutlinedButton(
+                    onClick = { onDecide(false, "") },
+                    enabled = !busy && available && unavailable == null,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
+                ) { Text("Reject request", color = MaterialTheme.colorScheme.onBackground) }
+                message?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
+            }
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        sheetState.hide()
+                        close()
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            ) { Text("Close", color = MaterialTheme.colorScheme.onBackground) }
         }
+    }
+}
+
+@Composable
+private fun MatchChoice(choice: String, enabled: Boolean, onSelect: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButton(
+        onClick = onSelect,
+        modifier = modifier.heightIn(min = 56.dp),
+        enabled = enabled,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Text(
+            choice,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+    }
+}
+
+@Composable
+private fun ReviewHeading(title: String, message: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            message,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
